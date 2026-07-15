@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { loadConfig, validateConfig } from "./config/index.ts";
 import * as FixtureResolver from "./modules/fixture-resolver/index.ts";
-import * as StakeChecker from "./modules/stake-checker/index.ts";
+import * as MarketChecker from "./modules/stake-checker/index.ts";
 import * as OddsIngestor from "./modules/odds-ingestor/index.ts";
 import * as AlternativeFinder from "./modules/alternative-finder/index.ts";
 import { analyzeMarket } from "./domain/math/index.ts";
@@ -19,7 +19,7 @@ if (configErrors.length > 0) {
   process.exit(1);
 }
 
-console.log(`[bet-analyzer] Config OK — ${config.DEEPSEEK_MODEL} / Stake:${config.STAKE_API_KEY.slice(0, 4)}...`);
+console.log(`[bet-analyzer] Config OK — ${config.DEEPSEEK_MODEL} / SGO:${config.SPORTSGAMEODDS_API_KEY ? config.SPORTSGAMEODDS_API_KEY.slice(0, 4) + "..." : "mock"}`);
 
 // ── App ──────────────────────────────────────────────────
 const app = new Hono();
@@ -40,28 +40,18 @@ app.get("/health", (c) => {
 app.post("/tools/fixture/resolve", async (c) => {
   const body = await c.req.json();
   const query = String(body?.query || "").trim();
-
-  if (!query) {
-    return c.json({ error: "query is required" }, 400);
-  }
+  if (!query) return c.json({ error: "query is required" }, 400);
 
   const { fixture, alternatives } = await FixtureResolver.resolveFixture(query, config);
-
-  if (!fixture) {
-    return c.json({
-      found: false,
-      message: `No fixture found matching "${query}"`,
-      alternatives: [],
-    });
-  }
+  if (!fixture) return c.json({ found: false, message: `No fixture found matching "${query}"`, alternatives: [] });
 
   return c.json({ found: true, fixture, alternatives });
 });
 
-// ── Tool: Stake Availability Check ──────────────────────
-app.get("/tools/fixture/:id/stake-check", async (c) => {
+// ── Tool: Availability Check ─────────────────────────────
+app.get("/tools/fixture/:id/availability", async (c) => {
   const id = c.req.param("id");
-  const availability = await StakeChecker.checkStakeAvailability(id, config);
+  const availability = await MarketChecker.checkAvailability(id, config);
   return c.json(availability);
 });
 
@@ -76,75 +66,54 @@ app.get("/tools/fixture/:id/odds", async (c) => {
 app.get("/tools/fixture/:id/analysis", async (c) => {
   const id = c.req.param("id");
 
-  // 1. Check availability
-  const availability = await StakeChecker.checkStakeAvailability(id, config);
-
+  const availability = await MarketChecker.checkAvailability(id, config);
   if (availability.status === "unavailable") {
-    // Return with alternatives
-    const mockFixture = { id, homeTeam: "", awayTeam: "", kickoff: "", league: "", sport: "", externalIds: { stake: id } };
+    const mockFixture = { id, homeTeam: "", awayTeam: "", kickoff: "", league: "", sport: "", externalIds: {} };
     const alternatives = await AlternativeFinder.findAlternatives(mockFixture, config);
     return c.json({
-      fixture: mockFixture,
-      stakeAvailable: false,
-      markets: [],
-      verdict: null,
-      alternatives,
+      fixture: mockFixture, stakeAvailable: false, markets: [], verdict: null, alternatives,
       analyzedAt: new Date().toISOString(),
     } satisfies AnalysisResult);
   }
 
-  // 2. Fetch odds
   const snapshot = await OddsIngestor.ingestOdds(id, config);
+  const markets = snapshot.markets.map((m) => ({ ...m, ...analyzeMarket(m.stakeOdds) }));
 
-  // 3. Run math engine
-  const markets = snapshot.markets.map((m) => {
-    const analysis = analyzeMarket(m.stakeOdds);
-    return { ...m, ...analysis };
-  });
+  // Fetch fixture details for LLM context
+  const fixtureResult = await FixtureResolver.resolveFixture(id, config);
+  const fixtureInfo = fixtureResult.fixture || { id, homeTeam: "Unknown", awayTeam: "Unknown", kickoff: "", league: "", sport: "", externalIds: {} };
 
-  // 4. Run LLM analysis on the first available market
   let verdict: LLMAnalysis | undefined;
   const firstMarket = markets[0];
   if (firstMarket) {
     try {
-      verdict = await analyzeWithLLM(
-        {
-          homeTeam: "Unknown",
-          awayTeam: "Unknown",
-          league: "",
-          sport: "",
-          kickoff: "",
-          marketType: firstMarket.type,
-          stakeOdds: firstMarket.stakeOdds,
-          impliedProbability: firstMarket.impliedProbability,
-          fairProbability: firstMarket.fairProbability,
-          ev: firstMarket.ev,
-        },
-        config,
-      );
+      verdict = await analyzeWithLLM({
+        homeTeam: fixtureInfo.homeTeam,
+        awayTeam: fixtureInfo.awayTeam,
+        league: fixtureInfo.league,
+        sport: fixtureInfo.sport,
+        kickoff: fixtureInfo.kickoff,
+        marketType: firstMarket.type,
+        stakeOdds: firstMarket.stakeOdds,
+        impliedProbability: firstMarket.impliedProbability,
+        fairProbability: firstMarket.fairProbability,
+        ev: firstMarket.ev,
+      }, config);
     } catch (err) {
-      console.warn("LLM analysis failed:", err);
       verdict = {
         estimatedTrueProbability: firstMarket.impliedProbability,
         valueVerdict: "marginal",
-        reasoningSummary: "LLM analysis unavailable. Rely on quantitative math only.",
+        reasoningSummary: "LLM analysis unavailable.",
         confidenceLevel: "low",
-        riskFlags: ["LLM analysis unavailable"],
+        riskFlags: ["LLM unavailable"],
       };
     }
   }
 
-  // 5. Build response
-  const result: AnalysisResult = {
-    fixture: { id, homeTeam: "", awayTeam: "", kickoff: "", league: "", sport: "", externalIds: { stake: id } },
-    stakeAvailable: availability.status === "available" || availability.status === "partial",
-    markets,
-    verdict,
-    alternatives: [],
+  return c.json({
+    fixture: fixtureInfo, stakeAvailable: true, markets, verdict, alternatives: [],
     analyzedAt: new Date().toISOString(),
-  };
-
-  return c.json(result);
+  } satisfies AnalysisResult);
 });
 
 // ── Tool: Alternatives ──────────────────────────────────
@@ -158,25 +127,17 @@ app.get("/tools/alternatives", async (c) => {
 // ── Tool: Summary ───────────────────────────────────────
 app.get("/tools/fixture/:id/summary", async (c) => {
   const id = c.req.param("id");
-
-  const availability = await StakeChecker.checkStakeAvailability(id, config);
+  const availability = await MarketChecker.checkAvailability(id, config);
   const snapshot = await OddsIngestor.ingestOdds(id, config);
 
-  const topMarkets = snapshot.markets.slice(0, 3).map((m) => {
-    const analysis = analyzeMarket(m.stakeOdds);
-    return {
-      type: m.type,
-      line: m.line,
-      odds: m.stakeOdds,
-      ev: analysis.ev,
-      verdict: analysis.recommendedStakeBand,
-    };
-  });
+  const topMarkets = snapshot.markets.slice(0, 3).map((m) => ({
+    type: m.type, line: m.line, odds: m.stakeOdds,
+    ev: analyzeMarket(m.stakeOdds).ev,
+    verdict: analyzeMarket(m.stakeOdds).recommendedStakeBand,
+  }));
 
   return c.json({
-    fixtureId: id,
-    stakeAvailable: availability.status !== "unavailable",
-    topMarkets,
+    fixtureId: id, stakeAvailable: availability.status !== "unavailable", topMarkets,
     summary: topMarkets.length > 0
       ? `${topMarkets.length} market(s) available. Best EV: ${topMarkets.map((m) => m.ev !== undefined ? `${(m.ev * 100).toFixed(1)}%` : "N/A").join(", ")}`
       : "No markets available.",
@@ -188,7 +149,4 @@ app.get("/tools/fixture/:id/summary", async (c) => {
 const port = parseInt(config.PORT, 10);
 console.log(`[bet-analyzer] Starting on port ${port}...`);
 
-export default {
-  port,
-  fetch: app.fetch,
-};
+export default { port, fetch: app.fetch };

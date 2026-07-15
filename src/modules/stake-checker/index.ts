@@ -1,17 +1,17 @@
 import type { StakeAvailability, MarketType } from "../../domain/entities/index.ts";
 import type { Config } from "../../config/index.ts";
-import * as StakeProvider from "../../providers/stake/index.ts";
+import * as SGO from "../../providers/sportsgameodds/index.ts";
 
-const PRIMARY_MARKETS: MarketType[] = ["asian_handicap", "h2h", "totals_over_under"];
+const PRIMARY_MARKETS: MarketType[] = ["h2h", "asian_handicap", "totals_over_under", "spread"];
 
 /**
- * Check Stake availability for a resolved fixture.
+ * Check whether a resolved fixture has active markets on the primary odds provider.
  */
-export async function checkStakeAvailability(
+export async function checkAvailability(
   fixtureId: string,
   config: Config,
 ): Promise<StakeAvailability> {
-  const markets = await StakeProvider.getFixtureMarkets(fixtureId, config);
+  const markets = await SGO.getFixtureMarkets(fixtureId, config);
 
   if (markets.length === 0) {
     return {
@@ -30,7 +30,6 @@ export async function checkStakeAvailability(
     }
   }
 
-  // Check if any primary market is available
   const hasPrimary = availableTypes.some((t) => PRIMARY_MARKETS.includes(t));
 
   return {

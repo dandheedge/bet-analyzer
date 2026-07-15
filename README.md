@@ -18,9 +18,8 @@ bun run src/index.ts
 ## API Keys Needed
 
 - **DEEPSEEK_API_KEY** — LLM analysis (or any OpenAI-compatible provider)
-- **STAKE_API_KEY** — Stake.com odds data (optional — falls back to mock data)
-- **SPORTSGAMEODDS_API_KEY** — Reference odds (optional)
-- **ODDS_API_KEY** — The Odds API (optional)
+- **SPORTSGAMEODDS_API_KEY** — Primary odds data (https://sportsgameodds.com) — falls back to mock data
+- **ODDS_API_KEY** — Secondary/reference odds via The Odds API (optional)
 
 ## Tool Endpoints
 
@@ -43,13 +42,12 @@ src/
     entities/      Type definitions
     math/          Deterministic betting math (EV, Kelly, devig)
   providers/
-    stake/         Stake.com API (with mock fallback)
-    sportsgameodds/ Reference odds provider
-    oddsapi/       The Odds API provider
+    sportsgameodds/  Primary odds provider (with mock fallback)
+    oddsapi/         The Odds API provider (optional secondary)
   modules/
-    fixture-resolver/ Natural language → structured fixture
-    stake-checker/    Stake availability check
-    odds-ingestor/    Odds fetching + normalization
+    fixture-resolver/   Natural language → structured fixture
+    stake-checker/      Odds availability check
+    odds-ingestor/      Odds fetching + normalization
     alternative-finder/ Alternative fixture discovery
   adapters/
     llm/deepseek.ts   LLM analysis via DeepSeek

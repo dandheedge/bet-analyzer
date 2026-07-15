@@ -6,7 +6,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { loadConfig, validateConfig } from "./config/index.ts";
 import * as FixtureResolver from "./modules/fixture-resolver/index.ts";
-import * as StakeChecker from "./modules/stake-checker/index.ts";
+import * as MarketChecker from "./modules/stake-checker/index.ts";
 import * as OddsIngestor from "./modules/odds-ingestor/index.ts";
 import * as AlternativeFinder from "./modules/alternative-finder/index.ts";
 import { analyzeMarket } from "./domain/math/index.ts";
@@ -49,7 +49,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     },
     {
       name: "check_stake_availability",
-      description: "Check whether a resolved fixture has active markets on Stake.com.",
+      description: "Check whether a resolved fixture has active markets on the primary odds provider (SportsGameOdds).",
       inputSchema: {
         type: "object",
         properties: {
@@ -60,7 +60,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     },
     {
       name: "get_odds",
-      description: "Fetch and normalize Stake odds for a fixture.",
+      description: "Fetch and normalize odds from the primary provider (SportsGameOdds) for a fixture.",
       inputSchema: {
         type: "object",
         properties: {
@@ -82,7 +82,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     },
     {
       name: "find_alternatives",
-      description: "Find alternative fixtures on Stake.com when the requested fixture is unavailable or poor value.",
+      description: "Find alternative fixtures from the primary odds provider when the requested fixture is unavailable or poor value.",
       inputSchema: {
         type: "object",
         properties: {
@@ -115,7 +115,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         if (!fixtureId) {
           return { content: [{ type: "text", text: JSON.stringify({ error: "fixtureId is required" }) }], isError: true };
         }
-        const result = await StakeChecker.checkStakeAvailability(fixtureId, config);
+        const result = await MarketChecker.checkAvailability(fixtureId, config);
         return { content: [{ type: "text", text: JSON.stringify(result) }] };
       }
 
@@ -134,9 +134,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           return { content: [{ type: "text", text: JSON.stringify({ error: "fixtureId is required" }) }], isError: true };
         }
 
-        const availability = await StakeChecker.checkStakeAvailability(fixtureId, config);
+        const availability = await MarketChecker.checkAvailability(fixtureId, config);
         if (availability.status === "unavailable") {
-          const mockFixture = { id: fixtureId, homeTeam: "", awayTeam: "", kickoff: "", league: "", sport: "", externalIds: { stake: fixtureId } };
+          const mockFixture = { id: fixtureId, homeTeam: "", awayTeam: "", kickoff: "", league: "", sport: "", externalIds: { sportsgameodds: fixtureId } };
           const alternatives = await AlternativeFinder.findAlternatives(mockFixture, config);
           return {
             content: [{
@@ -161,7 +161,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
         // Fetch fixture details for better LLM context
         const fixtureResult = await FixtureResolver.resolveFixture(fixtureId, config);
-        const fixtureInfo = fixtureResult.fixture || { id: fixtureId, homeTeam: "Unknown", awayTeam: "Unknown", kickoff: "", league: "", sport: "", externalIds: { stake: fixtureId } };
+        const fixtureInfo = fixtureResult.fixture || { id: fixtureId, homeTeam: "Unknown", awayTeam: "Unknown", kickoff: "", league: "", sport: "", externalIds: { sportsgameodds: fixtureId } };
 
         let verdict;
         const firstMarket = markets[0];

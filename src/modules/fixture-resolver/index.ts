@@ -1,43 +1,39 @@
 import type { Fixture } from "../../domain/entities/index.ts";
 import type { Config } from "../../config/index.ts";
-import * as StakeProvider from "../../providers/stake/index.ts";
+import * as SGO from "../../providers/sportsgameodds/index.ts";
 
 /**
  * Resolve a natural language fixture query to a structured fixture.
- * Uses Stake API search, with fuzzy matching fallback.
  */
 export async function resolveFixture(
   query: string,
   config: Config,
 ): Promise<{ fixture: Fixture | null; alternatives: Fixture[] }> {
-  // Search Stake for the fixture
-  const stakeFixtures = await StakeProvider.searchFixtures(query, config);
+  const sgoFixtures = await SGO.searchFixtures(query, config);
 
-  if (stakeFixtures.length === 0) {
+  if (sgoFixtures.length === 0) {
     return { fixture: null, alternatives: [] };
   }
 
-  // Best match is the first result
-  const best = stakeFixtures[0];
+  const best = sgoFixtures[0];
   const fixture: Fixture = {
     id: best.id,
     homeTeam: best.homeTeam,
     awayTeam: best.awayTeam,
-    kickoff: best.kickoff,
+    kickoff: best.startTime,
     league: best.league,
     sport: best.sport,
-    externalIds: { stake: best.id },
+    externalIds: { sportsgameodds: best.id },
   };
 
-  // Remaining results as alternatives
-  const alternatives = stakeFixtures.slice(1).map((f) => ({
+  const alternatives = sgoFixtures.slice(1).map((f) => ({
     id: f.id,
     homeTeam: f.homeTeam,
     awayTeam: f.awayTeam,
-    kickoff: f.kickoff,
+    kickoff: f.startTime,
     league: f.league,
     sport: f.sport,
-    externalIds: { stake: f.id },
+    externalIds: { sportsgameodds: f.id },
   }));
 
   return { fixture, alternatives };

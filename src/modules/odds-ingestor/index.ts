@@ -1,31 +1,30 @@
 import type { OddsSnapshot, Market, MarketType } from "../../domain/entities/index.ts";
 import type { Config } from "../../config/index.ts";
-import * as StakeProvider from "../../providers/stake/index.ts";
+import * as SGO from "../../providers/sportsgameodds/index.ts";
 import { impliedProbability } from "../../domain/math/index.ts";
 
 /**
- * Fetch and normalize Stake odds for a fixture.
- * Optionally enrich with reference odds from secondary providers.
+ * Fetch and normalize odds from the primary provider (SportsGameOdds).
  */
 export async function ingestOdds(
   fixtureId: string,
   config: Config,
 ): Promise<OddsSnapshot> {
-  const stakeMarkets = await StakeProvider.getFixtureMarkets(fixtureId, config);
+  const sgoMarkets = await SGO.getFixtureMarkets(fixtureId, config);
 
-  const markets: Market[] = stakeMarkets.map((sm) => {
-    const type = normalizeMarketType(sm.type);
+  const markets: Market[] = sgoMarkets.map((m) => {
+    const type = normalizeMarketType(m.type);
     return {
       type: type || "h2h",
-      line: sm.line,
-      stakeOdds: sm.odds,
-      impliedProbability: impliedProbability(sm.odds),
+      line: m.line,
+      stakeOdds: m.price,
+      impliedProbability: impliedProbability(m.price),
     };
   });
 
   return {
     fixtureId,
-    provider: "stake",
+    provider: "sportsgameodds",
     markets,
     fetchedAt: new Date().toISOString(),
   };
