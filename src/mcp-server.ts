@@ -159,17 +159,21 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           return { ...m, ...analysis };
         });
 
+        // Fetch fixture details for better LLM context
+        const fixtureResult = await FixtureResolver.resolveFixture(fixtureId, config);
+        const fixtureInfo = fixtureResult.fixture || { id: fixtureId, homeTeam: "Unknown", awayTeam: "Unknown", kickoff: "", league: "", sport: "", externalIds: { stake: fixtureId } };
+
         let verdict;
         const firstMarket = markets[0];
         if (firstMarket) {
           try {
             verdict = await analyzeWithLLM(
               {
-                homeTeam: "Unknown",
-                awayTeam: "Unknown",
-                league: "",
-                sport: "",
-                kickoff: "",
+                homeTeam: fixtureInfo.homeTeam,
+                awayTeam: fixtureInfo.awayTeam,
+                league: fixtureInfo.league,
+                sport: fixtureInfo.sport,
+                kickoff: fixtureInfo.kickoff,
                 marketType: firstMarket.type,
                 stakeOdds: firstMarket.stakeOdds,
                 impliedProbability: firstMarket.impliedProbability,
@@ -193,7 +197,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           content: [{
             type: "text",
             text: JSON.stringify({
-              fixture: { id: fixtureId, homeTeam: "", awayTeam: "", kickoff: "", league: "", sport: "", externalIds: { stake: fixtureId } },
+              fixture: fixtureInfo,
               stakeAvailable: true,
               markets,
               verdict,
