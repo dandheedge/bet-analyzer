@@ -1,0 +1,19 @@
+{
+  "name": "bet-analyzer",
+  "version": "0.1.0",
+  "description": "Bet Analyzer backend — conversational betting assistant for Stake.com",
+  "module": "src/index.ts",
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --watch src/index.ts",
+    "start": "bun run src/index.ts",
+    "db:init": "bun run src/db/init.ts"
+  },
+  "dependencies": {
+    "hono": "^4.7.0",
+    "valibot": "^1.0.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}
