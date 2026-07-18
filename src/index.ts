@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { loadConfig, validateConfig } from "./config/index.ts";
 import * as FixtureResolver from "./modules/fixture-resolver/index.ts";
-import * as MarketChecker from "./modules/stake-checker/index.ts";
+import * as MarketChecker from "./modules/bookmaker-checker/index.ts";
 import * as OddsIngestor from "./modules/odds-ingestor/index.ts";
 import * as AlternativeFinder from "./modules/alternative-finder/index.ts";
 import { analyzeMarket } from "./domain/math/index.ts";
@@ -19,7 +19,7 @@ if (configErrors.length > 0) {
   process.exit(1);
 }
 
-console.log(`[bet-analyzer] Config OK — ${config.DEEPSEEK_MODEL} / SGO:${config.SPORTSGAMEODDS_API_KEY ? config.SPORTSGAMEODDS_API_KEY.slice(0, 4) + "..." : "mock"}`);
+console.log(`[bet-analyzer] Config OK — ${config.DEEPSEEK_MODEL} / odds-api-io · books: ${config.BOOKMAKERS}`);
 
 // ── App ──────────────────────────────────────────────────
 const app = new Hono();
@@ -71,17 +71,17 @@ app.get("/tools/fixture/:id/analysis", async (c) => {
     const mockFixture = { id, homeTeam: "", awayTeam: "", kickoff: "", league: "", sport: "", externalIds: {} };
     const alternatives = await AlternativeFinder.findAlternatives(mockFixture, config);
     return c.json({
-      fixture: mockFixture, stakeAvailable: false, markets: [], verdict: null, alternatives,
+      fixture: mockFixture, bookmakerAvailable: false, markets: [], verdict: null, alternatives,
       analyzedAt: new Date().toISOString(),
     } satisfies AnalysisResult);
   }
 
   const snapshot = await OddsIngestor.ingestOdds(id, config);
-  const markets = snapshot.markets.map((m) => ({ ...m, ...analyzeMarket(m.stakeOdds) }));
+  const markets = snapshot.markets.map((m) => ({ ...m, ...analyzeMarket(m.bookmakerOdds, m.fairProbability) }));
 
-  // Fetch fixture details for LLM context
-  const fixtureResult = await FixtureResolver.resolveFixture(id, config);
-  const fixtureInfo = fixtureResult.fixture || { id, homeTeam: "Unknown", awayTeam: "Unknown", kickoff: "", league: "", sport: "", externalIds: {} };
+  // Fetch fixture details for LLM context (by ID — resolveFixture is a text search)
+  const fixtureInfo = await FixtureResolver.resolveFixtureById(id, config)
+    || { id, homeTeam: "Unknown", awayTeam: "Unknown", kickoff: "", league: "", sport: "", externalIds: {} };
 
   let verdict: LLMAnalysis | undefined;
   const firstMarket = markets[0];
@@ -94,7 +94,7 @@ app.get("/tools/fixture/:id/analysis", async (c) => {
         sport: fixtureInfo.sport,
         kickoff: fixtureInfo.kickoff,
         marketType: firstMarket.type,
-        stakeOdds: firstMarket.stakeOdds,
+        bookmakerOdds: firstMarket.bookmakerOdds,
         impliedProbability: firstMarket.impliedProbability,
         fairProbability: firstMarket.fairProbability,
         ev: firstMarket.ev,
@@ -111,7 +111,7 @@ app.get("/tools/fixture/:id/analysis", async (c) => {
   }
 
   return c.json({
-    fixture: fixtureInfo, stakeAvailable: true, markets, verdict, alternatives: [],
+    fixture: fixtureInfo, bookmakerAvailable: true, markets, verdict, alternatives: [],
     analyzedAt: new Date().toISOString(),
   } satisfies AnalysisResult);
 });
@@ -131,13 +131,13 @@ app.get("/tools/fixture/:id/summary", async (c) => {
   const snapshot = await OddsIngestor.ingestOdds(id, config);
 
   const topMarkets = snapshot.markets.slice(0, 3).map((m) => ({
-    type: m.type, line: m.line, odds: m.stakeOdds,
-    ev: analyzeMarket(m.stakeOdds).ev,
-    verdict: analyzeMarket(m.stakeOdds).recommendedStakeBand,
+    type: m.type, line: m.line, odds: m.bookmakerOdds,
+    ev: analyzeMarket(m.bookmakerOdds, m.fairProbability).ev,
+    verdict: analyzeMarket(m.bookmakerOdds, m.fairProbability).recommendedStakeBand,
   }));
 
   return c.json({
-    fixtureId: id, stakeAvailable: availability.status !== "unavailable", topMarkets,
+    fixtureId: id, bookmakerAvailable: availability.status !== "unavailable", topMarkets,
     summary: topMarkets.length > 0
       ? `${topMarkets.length} market(s) available. Best EV: ${topMarkets.map((m) => m.ev !== undefined ? `${(m.ev * 100).toFixed(1)}%` : "N/A").join(", ")}`
       : "No markets available.",

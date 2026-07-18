@@ -10,12 +10,15 @@ export interface Fixture {
 }
 
 // ── Market ───────────────────────────────────────────────
-export type MarketType = "h2h" | "asian_handicap" | "totals_over_under" | "spread";
+// One Market record per outcome (e.g. ML "home", Totals "over 2.5").
+export type MarketType = "h2h" | "asian_handicap" | "totals_over_under" | "btts";
 
 export interface Market {
   type: MarketType;
+  selection: string; // "home" | "draw" | "away" | "over" | "under" | "yes" | "no"
   line?: number;
-  stakeOdds: number;       // decimal
+  bookmakerOdds: number; // best decimal price across configured bookmakers
+  bookmaker?: string; // which book offered the best price
   impliedProbability: number;
   fairProbability?: number;
   ev?: number;
@@ -23,10 +26,10 @@ export interface Market {
   recommendedStakeBand?: "small" | "medium" | "large" | "none";
 }
 
-// ── Stake Availability ───────────────────────────────────
+// ── Bookmaker Availability ───────────────────────────────
 export type AvailabilityStatus = "available" | "partial" | "unavailable";
 
-export interface StakeAvailability {
+export interface BookmakerAvailability {
   fixtureId: string;
   status: AvailabilityStatus;
   availableMarkets: MarketType[];
@@ -36,7 +39,7 @@ export interface StakeAvailability {
 // ── Odds Snapshot ────────────────────────────────────────
 export interface OddsSnapshot {
   fixtureId: string;
-  provider: "stake" | "sportsgameodds" | "oddsapi";
+  provider: "odds-api-io";
   markets: Market[];
   fetchedAt: string;
 }
@@ -55,7 +58,7 @@ export interface LLMAnalysis {
 
 export interface AnalysisResult {
   fixture: Fixture;
-  stakeAvailable: boolean;
+  bookmakerAvailable: boolean;
   markets: Market[];
   verdict?: LLMAnalysis;
   alternatives: AlternativeFixture[];
@@ -67,20 +70,4 @@ export interface AlternativeFixture {
   fixture: Fixture;
   topMarket: Market;
   valueIndicator: "good" | "neutral" | "poor";
-}
-
-// ── Provider Types ───────────────────────────────────────
-export interface StakeFixture {
-  id: string;
-  homeTeam: string;
-  awayTeam: string;
-  kickoff: string;
-  league: string;
-  sport: string;
-}
-
-export interface StakeMarket {
-  type: string;
-  line?: number;
-  odds: number;
 }

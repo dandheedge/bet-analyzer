@@ -1,7 +1,7 @@
 {
   "name": "bet-analyzer",
   "version": "0.1.0",
-  "description": "Bet Analyzer backend — conversational betting assistant for Stake.com",
+  "description": "Bet Analyzer backend — value-bet analysis powered by odds-api.io",
   "module": "src/index.ts",
   "type": "module",
   "scripts": {

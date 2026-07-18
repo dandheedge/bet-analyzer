@@ -6,7 +6,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { loadConfig, validateConfig } from "./config/index.ts";
 import * as FixtureResolver from "./modules/fixture-resolver/index.ts";
-import * as MarketChecker from "./modules/stake-checker/index.ts";
+import * as MarketChecker from "./modules/bookmaker-checker/index.ts";
 import * as OddsIngestor from "./modules/odds-ingestor/index.ts";
 import * as AlternativeFinder from "./modules/alternative-finder/index.ts";
 import { analyzeMarket } from "./domain/math/index.ts";
@@ -48,8 +48,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       },
     },
     {
-      name: "check_stake_availability",
-      description: "Check whether a resolved fixture has active markets on the primary odds provider (SportsGameOdds).",
+      name: "check_bookmaker_availability",
+      description: "Check whether a resolved fixture has active markets across the configured bookmakers (odds-api.io).",
       inputSchema: {
         type: "object",
         properties: {
@@ -60,7 +60,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     },
     {
       name: "get_odds",
-      description: "Fetch and normalize odds from the primary provider (SportsGameOdds) for a fixture.",
+      description: "Fetch and normalize odds from odds-api.io for a fixture across the configured bookmakers.",
       inputSchema: {
         type: "object",
         properties: {
@@ -82,11 +82,11 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     },
     {
       name: "find_alternatives",
-      description: "Find alternative fixtures from the primary odds provider when the requested fixture is unavailable or poor value.",
+      description: "Find alternative fixtures from odds-api.io when the requested fixture is unavailable or poor value.",
       inputSchema: {
         type: "object",
         properties: {
-          sport: { type: "string", description: "Sport to search (e.g. 'soccer', 'basketball')", default: "soccer" },
+          sport: { type: "string", description: "Sport to search (e.g. 'football', 'basketball')", default: "football" },
           fixtureId: { type: "string", description: "Optional fixture ID to exclude from results" },
         },
         required: [],
@@ -110,7 +110,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         return { content: [{ type: "text", text: JSON.stringify(result) }] };
       }
 
-      case "check_stake_availability": {
+      case "check_bookmaker_availability": {
         const fixtureId = String(args?.fixtureId || "");
         if (!fixtureId) {
           return { content: [{ type: "text", text: JSON.stringify({ error: "fixtureId is required" }) }], isError: true };
@@ -136,14 +136,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
         const availability = await MarketChecker.checkAvailability(fixtureId, config);
         if (availability.status === "unavailable") {
-          const mockFixture = { id: fixtureId, homeTeam: "", awayTeam: "", kickoff: "", league: "", sport: "", externalIds: { sportsgameodds: fixtureId } };
+          const mockFixture = { id: fixtureId, homeTeam: "", awayTeam: "", kickoff: "", league: "", sport: "", externalIds: {} };
           const alternatives = await AlternativeFinder.findAlternatives(mockFixture, config);
           return {
             content: [{
               type: "text",
               text: JSON.stringify({
                 fixture: mockFixture,
-                stakeAvailable: false,
+                bookmakerAvailable: false,
                 markets: [],
                 verdict: null,
                 alternatives,
@@ -155,13 +155,13 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
         const snapshot = await OddsIngestor.ingestOdds(fixtureId, config);
         const markets = snapshot.markets.map((m) => {
-          const analysis = analyzeMarket(m.stakeOdds);
+          const analysis = analyzeMarket(m.bookmakerOdds, m.fairProbability);
           return { ...m, ...analysis };
         });
 
-        // Fetch fixture details for better LLM context
-        const fixtureResult = await FixtureResolver.resolveFixture(fixtureId, config);
-        const fixtureInfo = fixtureResult.fixture || { id: fixtureId, homeTeam: "Unknown", awayTeam: "Unknown", kickoff: "", league: "", sport: "", externalIds: { sportsgameodds: fixtureId } };
+        // Fetch fixture details for better LLM context (by ID — resolveFixture is a text search)
+        const fixtureInfo = await FixtureResolver.resolveFixtureById(fixtureId, config)
+          || { id: fixtureId, homeTeam: "Unknown", awayTeam: "Unknown", kickoff: "", league: "", sport: "", externalIds: {} };
 
         let verdict;
         const firstMarket = markets[0];
@@ -175,7 +175,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 sport: fixtureInfo.sport,
                 kickoff: fixtureInfo.kickoff,
                 marketType: firstMarket.type,
-                stakeOdds: firstMarket.stakeOdds,
+                bookmakerOdds: firstMarket.bookmakerOdds,
                 impliedProbability: firstMarket.impliedProbability,
                 fairProbability: firstMarket.fairProbability,
                 ev: firstMarket.ev,
@@ -198,7 +198,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             type: "text",
             text: JSON.stringify({
               fixture: fixtureInfo,
-              stakeAvailable: true,
+              bookmakerAvailable: true,
               markets,
               verdict,
               alternatives: [],
@@ -209,7 +209,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       case "find_alternatives": {
-        const sport = String(args?.sport || "soccer");
+        const sport = String(args?.sport || "football");
         const excludeId = String(args?.fixtureId || "");
         const mockFixture = { id: excludeId, homeTeam: "", awayTeam: "", kickoff: "", league: "", sport, externalIds: {} };
         const alternatives = await AlternativeFinder.findAlternatives(mockFixture, config);

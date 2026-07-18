@@ -25,6 +25,27 @@ export function devigTwoOutcome(oddsA: number, oddsB: number): { fairProbA: numb
 }
 
 /**
+ * Devig a three-outcome (1X2) market using the basic additive method.
+ * Returns fair probabilities that sum to 1.
+ */
+export function devigThreeOutcome(
+  oddsH: number,
+  oddsD: number,
+  oddsA: number,
+): { fairHome: number; fairDraw: number; fairAway: number } {
+  const impH = impliedProbability(oddsH);
+  const impD = impliedProbability(oddsD);
+  const impA = impliedProbability(oddsA);
+  const sum = impH + impD + impA;
+  if (sum <= 0) return { fairHome: 0, fairDraw: 0, fairAway: 0 };
+  return {
+    fairHome: +(impH / sum).toFixed(6),
+    fairDraw: +(impD / sum).toFixed(6),
+    fairAway: +(impA / sum).toFixed(6),
+  };
+}
+
+/**
  * Fair odds from fair probability.
  */
 export function fairOdds(fairProbability: number): number {
@@ -64,7 +85,7 @@ export function stakeBand(kellyFraction: number): "large" | "medium" | "small" |
 }
 
 /**
- * Full analysis for a single market.
+ * Full analysis for a single market outcome.
  */
 export interface MarketAnalysis {
   impliedProbability: number;
@@ -76,18 +97,18 @@ export interface MarketAnalysis {
 }
 
 export function analyzeMarket(
-  stakeOdds: number,
+  bookmakerOdds: number,
   fairProbability?: number,
 ): MarketAnalysis {
-  const imp = impliedProbability(stakeOdds);
+  const imp = impliedProbability(bookmakerOdds);
   let fp = fairProbability;
   let ev: number | undefined;
   let kelly: number | undefined;
   let band: "large" | "medium" | "small" | "none" = "none";
 
   if (fp !== undefined) {
-    ev = expectedValue(fp, stakeOdds);
-    kelly = fractionalKelly(fp, stakeOdds);
+    ev = expectedValue(fp, bookmakerOdds);
+    kelly = fractionalKelly(fp, bookmakerOdds);
     band = stakeBand(kelly);
   }
 

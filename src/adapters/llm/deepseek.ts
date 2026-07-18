@@ -8,7 +8,7 @@ interface LLMPromptContext {
   sport: string;
   kickoff: string;
   marketType: string;
-  stakeOdds: number;
+  bookmakerOdds: number;
   impliedProbability: number;
   fairProbability?: number;
   ev?: number;
@@ -30,8 +30,8 @@ League: ${ctx.league}
 Sport: ${ctx.sport}
 Kickoff: ${ctx.kickoff}
 Market: ${ctx.marketType}
-Stake Odds: ${ctx.stakeOdds}
-Stake Implied Probability: ${(ctx.impliedProbability * 100).toFixed(1)}%
+Bookmaker Odds: ${ctx.bookmakerOdds}
+Implied Probability: ${(ctx.impliedProbability * 100).toFixed(1)}%
 ${ctx.fairProbability !== undefined ? `Reference Fair Probability: ${(ctx.fairProbability * 100).toFixed(1)}%` : ""}
 ${ctx.ev !== undefined ? `Expected Value: ${(ctx.ev * 100).toFixed(2)}%` : ""}
 
